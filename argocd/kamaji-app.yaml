@@ -1,0 +1,59 @@
+# Kamaji: hosted control planes for tenant clusters.
+# To upgrade, change BOTH places that say 26.12.4-edge (chart and image).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kamaji
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kamaji-system
+  sources:
+    # This repo: the StorageClass
+    - repoURL: https://github.com/catdevops1/kamaji-tenant-cluster.git
+      targetRevision: main
+      path: kamaji
+    # The Kamaji chart, pinned to a release tag
+    - repoURL: https://github.com/clastix/kamaji.git
+      targetRevision: d0c56578b9d77f9dd3071a24f685d554dba5a6ba  # 26.12.4-edge
+      path: charts/kamaji
+      helm:
+        releaseName: kamaji
+        valuesObject:
+          image:
+            tag: 26.12.4-edge        # the chart defaults to "latest"
+            pullPolicy: IfNotPresent
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          telemetry:
+            disabled: true
+          kamaji-etcd:
+            replicas: 1              # one member; Longhorn keeps two copies of its data
+            persistentVolumeClaim:
+              size: 5Gi
+              storageClassName: longhorn-etcd
+            quotaBackendBytes: "2147483648"   # 2 GiB
+            resources:
+              requests: { cpu: 100m, memory: 256Mi }
+              limits: { memory: 1Gi }
+            affinity:
+              nodeAffinity:          # the nodes with SSD disks
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  nodeSelectorTerms:
+                    - matchExpressions:
+                        - key: kubernetes.io/hostname
+                          operator: In
+                          values: [node01.local, node04]
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true         # the CRDs are too big for a normal apply
+    retry:                           # cert-manager needs a moment before the webhooks work
+      limit: 10
+      backoff: { duration: 15s, factor: 2, maxDuration: 3m }

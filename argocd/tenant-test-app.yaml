@@ -1,0 +1,20 @@
+# The "test" tenant cluster. Needs kamaji-app.yaml to be Healthy first.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tenant-test
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+  source:
+    repoURL: https://github.com/catdevops1/kamaji-tenant-cluster.git
+    targetRevision: main
+    path: tenants/test
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false                   # removing the file never deletes the cluster
+    syncOptions:
+      - ServerSideApply=true

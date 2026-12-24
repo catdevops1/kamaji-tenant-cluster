@@ -1,0 +1,44 @@
+# The "dev" tenant cluster. This file is its whole control plane:
+# API server, scheduler and controller-manager run as pods in the main cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant-dev
+---
+apiVersion: kamaji.clastix.io/v1alpha1
+kind: TenantControlPlane
+metadata:
+  name: dev
+  namespace: tenant-dev
+  labels:
+    tenant.clastix.io: dev
+spec:
+  dataStore: default                 # the shared kamaji-etcd
+  controlPlane:
+    deployment:
+      replicas: 1
+    service:
+      serviceType: LoadBalancer
+      additionalMetadata:
+        annotations:
+          metallb.io/loadBalancerIPs: 192.168.4.201   # must match networkProfile.address
+  kubernetes:
+    version: v1.36.8                 # change this to upgrade the control plane
+    kubelet:
+      configurationJSONPatches:      # same cgroup driver as containerd on the workers
+        - op: add
+          path: /cgroupDriver
+          value: systemd
+  networkProfile:
+    address: 192.168.4.201             # fixed: it ends up in certificates and on the workers
+    port: 6443
+    podCidr: 10.244.0.0/16
+    serviceCidr: 10.96.0.0/16
+    dnsServiceIPs:
+      - 10.96.0.10
+  addons:
+    coreDNS: {}
+    kubeProxy: {}
+    konnectivity:                    # lets the control plane reach the workers (logs, exec)
+      server:
+        port: 8132
