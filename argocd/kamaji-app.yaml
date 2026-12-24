@@ -5,6 +5,8 @@ kind: Application
 metadata:
   name: kamaji
   namespace: argocd
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
 spec:
   project: default
   destination:
