@@ -6,7 +6,7 @@ I use [Kamaji](https://github.com/clastix/kamaji) on my main cluster to host the
 
 I built it because I wanted a place to try upgrades and network changes before they reach the cluster that runs my real applications.
 
-**Status:** the `dev` cluster is running. `test` is defined here and comes next.
+**Status:** two clusters are running, `dev` and `test`, each with its own control plane and worker.
 
 ## How it fits together
 
@@ -17,12 +17,19 @@ flowchart LR
     subgraph ns[Namespace tenant-dev]
       dev[dev control plane<br/>API server, scheduler,<br/>controller-manager, konnectivity]
     end
+    subgraph ns2[Namespace tenant-test]
+      test[test control plane]
+    end
+    kamaji -->|builds| test
     dev -->|stores its data in| etcd[(kamaji-etcd)]
+    test --> etcd
   end
   subgraph pve[Proxmox host]
     drone[tenant-drone1<br/>worker VM]
+    drone2[tenant-drone2<br/>worker VM]
   end
   drone -->|192.168.4.201| dev
+  drone2 -->|192.168.4.202| test
 ```
 
 From the main cluster, the control plane of `dev` is a pod:
@@ -68,10 +75,10 @@ ssh root@pve-borg ./create-template.sh
 ssh root@pve-borg ./create-worker.sh 107 tenant-drone1 192.168.4.107/22 192.168.4.1
 ```
 
-**2. Prepare it for Kubernetes:**
+**2. Prepare it for Kubernetes.** Add the VM to `ansible/inventory.ini`, then run the playbook for that machine only. It refuses to touch a machine that already belongs to a cluster:
 
 ```bash
-cd ansible && ansible-playbook prep-worker.yml && cd ..
+cd ansible && ansible-playbook prep-worker.yml --limit tenant-drone1 && cd ..
 ```
 
 **3. Install Kamaji**, only once for all clusters:
@@ -109,6 +116,8 @@ ssh cat@tenant-drone1 "sudo $JOIN"
 kubectl --kubeconfig ~/.kube/dev.kubeconfig apply -f addons/flannel.yaml
 ```
 
+For another cluster, copy `tenants/dev/` and `argocd/tenant-dev-app.yaml`, change the name, namespace and address, push, and repeat the steps without step 3 and without building the template again. `test` runs from the same steps.
+
 I take a VM snapshot before steps 2 and 6, so I can go back and repeat a step instead of repairing it. A snapshot only covers the worker. The state of the cluster is in etcd, on the main cluster.
 
 ## Choices
@@ -132,13 +141,15 @@ kubectl label node <node> node.kubernetes.io/exclude-from-external-load-balancer
 
 **Healthy and OutOfSync can both be true.** Argo CD reported a difference in the etcd StatefulSet although nothing was wrong. Comparing on the server side (`ServerSideDiff=true`) solved it. I didn't want to get used to seeing yellow.
 
+**A node that shows Ready can already be down.** I rebooted a worker, and for a while the cluster still listed the node as Ready and its pods as Running. The control plane only marks a node NotReady after it has missed its reports for a while. After the reboot, the restart count was the proof that the pods had really come back.
+
 **Keep tenant add-ons out of `tenants/`.** Argo CD applies that folder to the main cluster, because that is where the control planes run. Flannel in there would have been applied to the main cluster's own network.
 
 **Check which SSH keys you copy.** `ssh-copy-id` copied every key my agent had loaded, including one made for a deployment tool. I removed it from the hosts.
 
 ## Next
 
-- Create `test` and measure how long a new cluster takes
+- Time a new cluster from start to finish
 - Replace Flannel with Cilium on `dev`
 - Create the VMs with Terraform
 - Restore a database backup into a tenant cluster to prove that it works
