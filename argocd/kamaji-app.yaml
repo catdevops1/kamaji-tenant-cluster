@@ -48,7 +48,7 @@ spec:
                     - matchExpressions:
                         - key: kubernetes.io/hostname
                           operator: In
-                          values: [node01.local, node04]
+                          values: [node01.local, node03, node04]
   syncPolicy:
     automated:
       selfHeal: true
